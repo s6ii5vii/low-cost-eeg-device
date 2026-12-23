@@ -28,7 +28,7 @@ Add `--patients all` to step 1 to process everyone. Finished recordings are skip
 
 - **Windows:** 4 seconds each, labelled seizure if at least half the window is inside a marked seizure.
 - **Features:** power in 5 frequency bands plus line length, for each channel, scaled to that recording's usual level. The scaling uses the whole recording, so a live device would need a running version.
-- **Model:** random forest, the same for every layout.
+- **Model:** gradient boosting, with the same settings for every layout. It also sees how each channel has changed from the previous 2 minutes, its average over the last 12 seconds, and the strongest channels wherever they are on the head. The first model, a random forest that sees one window at a time, is still there as `python ml/train.py --model forest`.
 - **Testing:** each child is tested by a model trained only on other children. chb01 and chb21 are the same child, so they stay together.
 - **Alarm level:** chosen on the training children to aim for 1 false alarm per hour, then applied to the test child.
 - **Caught:** an alarm sounds between the start of the seizure and 60 seconds after it ends.

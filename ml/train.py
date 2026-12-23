@@ -1,12 +1,17 @@
 """Step 2: compare 18 channels with the 8-channel layouts.
 
     python ml/train.py
-    python ml/train.py --layouts all18 top8
+    python ml/train.py --layouts all18 sides8
+    python ml/train.py --model forest                     (the first, simpler model)
     python ml/train.py --final --layouts all18 sides8     (once, at the very end)
 
 Uses every patient that extract-features.py has processed. Each child is tested
-in turn by a random forest trained only on the other children. The alarm level
-is also chosen on those other children, never on the one being tested.
+in turn by a model trained only on the other children. The alarm level is also
+chosen on those other children, never on the one being tested.
+
+Models:
+    boosting   gradient boosting that also sees how the signal has been changing
+    forest     random forest that sees one window at a time
 Results go in ml/results/.
 """
 import argparse
@@ -17,15 +22,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import average_precision_score, roc_auc_score
 
-from features import FEATURES, N_FEATURES, WINDOW
+from features import FEATURES, WINDOW
 from layouts import ALL_18, FINAL_PATIENTS, LAYOUTS, SAME_CHILD, electrodes
 from recordings import ROOT
 
 RESULTS = ROOT / "ml" / "results"
-SMOOTH = 3          # average the score over this many windows (12 seconds)
+SMOOTH = {"boosting": 5, "forest": 3}  # average the score over this many windows
 GRACE = 60          # seconds after a seizure when an alarm still counts as correct
 REFRACTORY = 60     # alarms closer together than this count as one
 NORMAL_PER_SEIZURE = 20  # normal windows kept per seizure window, for training only
@@ -39,7 +44,7 @@ class Recording:
         # that children with naturally bigger signals look alike. No labels used.
         middle = np.median(x, axis=0)
         q1, q3 = np.percentile(x, [25, 75], axis=0)
-        self.x = np.clip((x - middle) / np.maximum(q3 - q1, 0.05), -20, 20)
+        self.x = np.clip((x - middle) / np.maximum(q3 - q1, 0.05), -20, 20).astype(np.float32)
         self.name = path.stem
         self.patient = path.stem[:5]
         self.child = SAME_CHILD.get(self.patient, self.patient)
@@ -58,7 +63,34 @@ class Recording:
         return len(self.y) * WINDOW / 3600
 
 
-def fit(recordings, channels, seed, trees):
+def trailing_mean(a, windows, lag=0):
+    """Mean of the `windows` rows ending `lag` rows ago. Never looks ahead."""
+    total = np.cumsum(np.vstack([np.zeros((1, a.shape[1])), a]), axis=0)
+    end = np.clip(np.arange(len(a)) + 1 - lag, 1, len(a))
+    start = np.clip(end - windows, 0, None)
+    return ((total[end] - total[start]) / (end - start)[:, None]).astype(np.float32)
+
+
+def model_inputs(r, channels, model):
+    """Return the table one model sees for one recording: windows x numbers."""
+    x = r.x[:, channels]
+    now = x.reshape(len(x), -1)
+    if model == "forest":
+        return now
+    change = now - trailing_mean(now, 30, lag=3)  # against the previous 2 minutes
+    by_size = np.sort(x, axis=1)
+    change_by_size = np.sort(change.reshape(x.shape), axis=1)
+    return np.hstack([
+        now,
+        change,
+        trailing_mean(now, 3),  # the last 12 seconds
+        # The strongest two channels and the typical one, wherever they are on the head.
+        by_size[:, -1], by_size[:, -2], np.median(x, axis=1), x.mean(axis=1),
+        change_by_size[:, -1], change_by_size[:, -2], np.median(change_by_size, axis=1),
+    ]).astype(np.float32)
+
+
+def fit(recordings, args, seed):
     rng = np.random.default_rng(seed)
     xs, ys = [], []
     seizure_windows = sum(r.y.sum() for r in recordings)
@@ -66,19 +98,24 @@ def fit(recordings, channels, seed, trees):
     keep = min(1.0, NORMAL_PER_SEIZURE * seizure_windows / normal_windows)
     for r in recordings:
         pick = r.y | (r.normal & (rng.random(len(r.y)) < keep))
-        xs.append(r.x[pick][:, channels].reshape(pick.sum(), len(channels) * N_FEATURES))
+        xs.append(r.inputs[pick])
         ys.append(r.y[pick])
-    model = RandomForestClassifier(trees, min_samples_leaf=3, class_weight="balanced_subsample",
-                                   n_jobs=-1, random_state=seed)
-    return model.fit(np.vstack(xs), np.concatenate(ys))
+    x, y = np.vstack(xs), np.concatenate(ys)
+    if args.model == "forest":
+        model = RandomForestClassifier(args.trees, min_samples_leaf=3, n_jobs=-1,
+                                       class_weight="balanced_subsample", random_state=seed)
+    else:
+        model = HistGradientBoostingClassifier(
+            max_iter=200, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=40,
+            l2_regularization=5, max_features=0.3, early_stopping=False, random_state=seed)
+    return model.fit(x, y)
 
 
-def predict(model, recordings, channels):
+def predict(model, recordings, smooth):
     """Return one array of smoothed scores per recording. Uses past windows only."""
-    x = np.vstack([r.x[:, channels].reshape(len(r.x), -1) for r in recordings])
-    score = model.predict_proba(x)[:, 1]
-    parts = np.split(score, np.cumsum([len(r.x) for r in recordings])[:-1])
-    return [np.convolve(np.pad(p, (SMOOTH - 1, 0), mode="edge"), np.ones(SMOOTH) / SMOOTH, "valid")
+    score = model.predict_proba(np.vstack([r.inputs for r in recordings]))[:, 1]
+    parts = np.split(score, np.cumsum([len(r.y) for r in recordings])[:-1])
+    return [np.convolve(np.pad(p, (smooth - 1, 0), mode="edge"), np.ones(smooth) / smooth, "valid")
             for p in parts]
 
 
@@ -99,29 +136,34 @@ def count_alarms(r, score, level):
     return caught, false
 
 
-def choose_level(recordings, scores, target):
+def choose_level(recordings, scores, target, levels):
     """Lowest alarm level that keeps false alarms per hour at or under the target."""
     hours = sum(r.hours for r in recordings)
-    for level in np.arange(0.02, 1.0, 0.02):
+    for level in levels:
         false = sum(count_alarms(r, s, level)[1] for r, s in zip(recordings, scores))
         if false / hours <= target:
             return level
     return 1.0
 
 
-def evaluate(train, test, channels, seed, trees, target):
+def evaluate(train, test, args, seed):
     """Pick the alarm level inside `train`, then score `test` with it."""
+    smooth = SMOOTH[args.model]
     children = sorted({r.child for r in train})
     groups = [children[i::3] for i in range(3) if children[i::3]]
     held, scores = [], []
     for group in groups:
         inner = [r for r in train if r.child in group]
-        model = fit([r for r in train if r.child not in group], channels, seed, trees)
+        model = fit([r for r in train if r.child not in group], args, seed)
         held += inner
-        scores += predict(model, inner, channels)
-    level = choose_level(held, scores, target)
+        scores += predict(model, inner, smooth)
+    if args.model == "forest":
+        levels = np.arange(0.02, 1.0, 0.02)
+    else:  # boosting scores bunch up near 0 and 1, so space the levels by how rare they are
+        levels = np.unique(np.quantile(np.concatenate(scores), 1 - np.geomspace(1e-4, 0.1, 80)))
+    level = choose_level(held, scores, args.target, levels)
 
-    test_scores = predict(fit(train, channels, seed, trees), test, channels)
+    test_scores = predict(fit(train, args, seed), test, smooth)
     rows = []
     for child in sorted({r.child for r in test}):
         pairs = [(r, s) for r, s in zip(test, test_scores) if r.child == child]
@@ -171,8 +213,9 @@ def plot(summary, out, title):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--layouts", nargs="+", choices=LAYOUTS, default=list(LAYOUTS))
+    parser.add_argument("--model", choices=list(SMOOTH), default="boosting")
     parser.add_argument("--seeds", type=int, default=3, help="repeats with different random seeds")
-    parser.add_argument("--trees", type=int, default=200)
+    parser.add_argument("--trees", type=int, default=200, help="only used by the forest")
     parser.add_argument("--target", type=float, default=1.0,
                         help="false alarms per hour to aim for when choosing the alarm level")
     parser.add_argument("--final", action="store_true",
@@ -195,6 +238,7 @@ def main():
                  for c in children]
 
     tested = [r for _, test in folds for r in test]
+    print(f"Model: {args.model}")
     print(f"Testing on {len({r.child for r in tested})} children, "
           f"{sum(len(r.seizures) for r in tested)} seizures, {sum(r.hours for r in tested):.0f} hours")
 
@@ -202,20 +246,24 @@ def main():
     for layout in args.layouts:
         channels = [ALL_18.index(c) for c in LAYOUTS[layout]]
         start = time.time()
+        for r in working + (kept_aside if args.final else []):
+            r.inputs = model_inputs(r, channels, args.model)
         for seed in range(args.seeds):
-            for train, test in folds:
-                rows += [{"layout": layout, **row}
-                         for row in evaluate(train, test, channels, seed, args.trees, args.target)]
-        print(f"  {layout} done in {(time.time() - start) / 60:.1f} minutes", flush=True)
+            for i, (train, test) in enumerate(folds, 1):
+                rows += [{"layout": layout, **row} for row in evaluate(train, test, args, seed)]
+                done = seed * len(folds) + i
+                print(f"  {layout}: {done}/{len(folds) * args.seeds}, "
+                      f"{(time.time() - start) / 60:.1f} minutes", end="\r", flush=True)
+        print(f"  {layout} done in {(time.time() - start) / 60:.1f} minutes" + " " * 10, flush=True)
 
     rows = pd.DataFrame(rows)
     summary = summarise(rows)
     RESULTS.mkdir(exist_ok=True)
-    name = "final" if args.final else "comparison"
+    name = ("final" if args.final else "comparison") + f"-{args.model}"
     rows.round(4).to_csv(RESULTS / f"{name}-per-child.csv", index=False)
     summary.round(4).to_csv(RESULTS / f"{name}.csv", index=False)
     plot(summary, RESULTS / f"{name}.png",
-         f"{len({r.child for r in tested})} children, average of {args.seeds} run(s)")
+         f"{len({r.child for r in tested})} children, {args.model}, average of {args.seeds} run(s)")
 
     print("\n" + summary.round(2).to_string(index=False))
     print(f"\nSaved to {RESULTS.relative_to(ROOT)}")
