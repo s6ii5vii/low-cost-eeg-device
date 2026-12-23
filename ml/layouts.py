@@ -24,6 +24,9 @@ LAYOUTS = {
     "mixed8": ["F7-T7", "T7-P7", "F3-C3", "C3-P3", "F8-T8", "T8-P8", "F4-C4", "C4-P4"],
     # 16 electrodes, none shared
     "separate8": ["FP1-F7", "T7-P7", "F3-C3", "P3-O1", "FP2-F8", "T8-P8", "F4-C4", "P4-O2"],
+    # 10 electrodes, over the back half of the head. One of the best of all 70 placements in
+    # rank-placements.py, but only on the 18 children, and found after the final test.
+    "back8": ["T7-P7", "P7-O1", "C3-P3", "P3-O1", "T8-P8", "P8-O2", "C4-P4", "P4-O2"],
 }
 
 # Kept out of every experiment until the very end (train.py --final).

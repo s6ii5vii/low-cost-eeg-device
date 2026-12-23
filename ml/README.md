@@ -24,6 +24,17 @@ python ml/train.py               # step 2: compare the layouts
 
 Add `--patients all` to step 1 to process everyone. Finished recordings are skipped, so it can be stopped and restarted.
 
+### Electrode placements
+
+```
+python ml/compare-placements.py            # about 3 hours, can be stopped and restarted
+python ml/compare-placements.py --report   # only remake the tables and chart
+```
+
+`python ml/rank-placements.py` is a quicker test that ranks all 70 placements with matching left and right channels. Its table is `ml/results/all-70-placements.csv`.
+
+`compare-placements.py` trains and tests exactly like `train.py`, on the same 18 children, and also records which seizures each placement caught, at four limits on false alarms. It writes `placements.png` and four tables to `ml/results/`.
+
 ### Neural networks
 
 These need a graphics card, so they run on Google Colab. `prepare-signals.py` downloads any recording that is not in `data/`, so nothing has to be uploaded.
