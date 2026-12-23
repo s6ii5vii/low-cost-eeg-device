@@ -24,6 +24,22 @@ python ml/train.py               # step 2: compare the layouts
 
 Add `--patients all` to step 1 to process everyone. Finished recordings are skipped, so it can be stopped and restarted.
 
+### Neural networks
+
+These need a graphics card, so they run on Google Colab. `prepare-signals.py` downloads any recording that is not in `data/`, so nothing has to be uploaded.
+
+```
+git clone https://github.com/ycq091044/BIOT.git ../BIOT
+pip install linear-attention-transformer
+python ml/prepare-signals.py                             # the 8 side channels at 200 Hz
+python ml/train-networks.py --model cnn                  # small network, trained from scratch
+python ml/train-networks.py --model biot                 # network already trained on hospital EEG
+python ml/train-networks.py --model boosting             # gradient boosting, on the same groups
+python ml/train-networks.py --model boosting+biot        # average of two finished models
+```
+
+These use 5 groups of children instead of leaving out one child at a time, so their scores should only be compared with each other, not with `train.py`.
+
 ## Method
 
 - **Windows:** 4 seconds each, labelled seizure if at least half the window is inside a marked seizure.
