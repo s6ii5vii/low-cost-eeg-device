@@ -1,10 +1,10 @@
-# Seizure detection with 8 channels
+# Seizure detection with 10 electrodes and 8 channels
 
 This folder answers four questions with public recordings. The results are summed up in the [main README](../README.md), and every table is in `results/`.
 
 | Question | Script | Main table in `results/` |
 |---|---|---|
-| How much do we lose with 8 channels instead of 18? | `train.py` | `comparison-boosting.csv`, `final-boosting.csv` |
+| How much do we lose with 10 electrodes (8 channels) instead of 19 (18 channels)? | `train.py` | `comparison-boosting.csv`, `final-boosting.csv` |
 | Which placement of the 8 channels is best? | `compare-placements.py`, `rank-placements.py` | `placements.csv`, `all-70-placements.csv` |
 | Do neural networks do better? | `train-networks.py` | `five-groups-*.csv` |
 | Does it work at another hospital? | `save-model.py`, `test-siena.py` | `siena.csv` |
@@ -18,6 +18,8 @@ pip install awscli -r ml/requirements.txt
 aws s3 sync --no-sign-request s3://physionet-open/chbmit/1.0.0/ ./data/
 ```
 
+`requirements.txt` asks for scikit-learn 1.6.1, because the saved models may not open in other versions. That version needs Python 3.9 to 3.13.
+
 ## Run
 
 ```
@@ -27,6 +29,12 @@ python ml/train.py               # step 2: compare the layouts
 ```
 
 Add `--patients all` to step 1 to process everyone, as in the published results. Finished recordings are skipped, so it can be stopped and restarted.
+
+`plot-seizure.py` makes this picture. Before the seizure the signals are small. During it they grow, most of all on the right side of the head.
+
+![One 40-second seizure on the 8 chosen channels, with 20 seconds before and after it](figures/chb01-03-seizure1-8ch.png)
+
+`python ml/draw-electrodes.py` makes the drawing of the head in the main README.
 
 ### Electrode placements
 
@@ -38,6 +46,8 @@ python ml/compare-placements.py --report   # only remake the tables and chart
 `python ml/rank-placements.py` is a quicker test that ranks all 70 placements with matching left and right channels. Its table is `ml/results/all-70-placements.csv`.
 
 `compare-placements.py` trains and tests exactly like `train.py`, on the same 18 children, and also records which seizures each placement caught, at four limits on false alarms. It writes `placements.png` and four tables to `ml/results/`.
+
+![Seizures caught by each electrode placement, overall and for each patient](results/placements.png)
 
 ### Neural networks
 
