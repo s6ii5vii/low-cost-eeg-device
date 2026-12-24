@@ -1,0 +1,4 @@
+layout,electrodes,caught,of,runs,sensitivity_%,low_%,high_%,false_alarms_per_hour,minus_sides8,gap_low,gap_high
+all18,19,41.33,47,42 41 41,87.94,77.12,97.04,1.7,4.26,-0.74,11.63
+sides8,10,39.33,47,39 39 40,83.69,71.74,93.1,1.9,,,
+back8,10,38.0,47,38 38 38,80.85,67.42,92.5,1.45,-2.84,-6.94,2.56

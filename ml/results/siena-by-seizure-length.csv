@@ -1,0 +1,10 @@
+layout,length,caught,seizures,typical_delay
+all18,20 to 60 s,80.0,15,32.5
+all18,over 60 s,96.2,26,27.0
+all18,under 20 s,72.2,6,16.0
+back8,20 to 60 s,73.3,15,35.0
+back8,over 60 s,92.3,26,28.5
+back8,under 20 s,50.0,6,16.0
+sides8,20 to 60 s,73.3,15,35.0
+sides8,over 60 s,92.3,26,25.5
+sides8,under 20 s,72.2,6,16.0

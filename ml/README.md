@@ -51,6 +51,16 @@ python ml/train-networks.py --model boosting+biot        # average of two finish
 
 These use 5 groups of children instead of leaving out one child at a time, so their scores should only be compared with each other, not with `train.py`.
 
+### Finished model and a second hospital
+
+```
+python ml/save-model.py             # train on all of CHB-MIT and save, in ml/models/
+python ml/test-siena.py --prepare   # stream the Siena recordings (22 GB) and keep the features
+python ml/test-siena.py             # score the saved models on Siena
+```
+
+The Siena Scalp EEG Database has 14 adults from another hospital. It is only used for testing: the models and the alarm level come from CHB-MIT alone, and nothing is changed after seeing the results. `ml/siena-seizures.csv` holds the seizure times, with a note where the dataset's own lists had a mistake. `ml/siena-test.ipynb` runs all of this on Google Colab.
+
 ## Method
 
 - **Windows:** 4 seconds each, labelled seizure if at least half the window is inside a marked seizure.
