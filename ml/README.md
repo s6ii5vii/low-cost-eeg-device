@@ -1,9 +1,13 @@
-# 8-channel experiment
+# Seizure detection with 8 channels
 
-Two questions, using the public CHB-MIT recordings:
+This folder answers four questions with public recordings. The results are summed up in the [main README](../README.md), and every table is in `results/`.
 
-1. How much seizure detection do we lose by using 8 channels instead of 18?
-2. Which placement of the 8 channels loses the least?
+| Question | Script | Main table in `results/` |
+|---|---|---|
+| How much do we lose with 8 channels instead of 18? | `train.py` | `comparison-boosting.csv`, `final-boosting.csv` |
+| Which placement of the 8 channels is best? | `compare-placements.py`, `rank-placements.py` | `placements.csv`, `all-70-placements.csv` |
+| Do neural networks do better? | `train-networks.py` | `five-groups-*.csv` |
+| Does it work at another hospital? | `save-model.py`, `test-siena.py` | `siena.csv` |
 
 ## Setup
 
@@ -22,7 +26,7 @@ python ml/extract-features.py    # step 1: recordings to features (chb01 to chb0
 python ml/train.py               # step 2: compare the layouts
 ```
 
-Add `--patients all` to step 1 to process everyone. Finished recordings are skipped, so it can be stopped and restarted.
+Add `--patients all` to step 1 to process everyone, as in the published results. Finished recordings are skipped, so it can be stopped and restarted.
 
 ### Electrode placements
 
@@ -69,7 +73,8 @@ The Siena Scalp EEG Database has 14 adults from another hospital. It is only use
 - **Testing:** each child is tested by a model trained only on other children. chb01 and chb21 are the same child, so they stay together.
 - **Alarm level:** chosen on the training children to aim for 1 false alarm per hour, then applied to the test child.
 - **Caught:** an alarm sounds between the start of the seizure and 60 seconds after it ends.
-- **Kept aside:** chb19, chb20, chb22, chb23 and chb24 are only used by `python ml/train.py --final`, once, at the end.
+- **Kept aside:** chb19, chb20, chb22, chb23 and chb24 were only used by `python ml/train.py --final`, once, at the end. After that, `save-model.py` trains the finished models on everyone.
+- **Final test:** `python ml/train.py --final --seeds 3 --layouts all18 sides8`. It has been run, so running it again after changing anything would not be a fair test.
 - **Left out:** chb12_27, chb12_28 and chb12_29, which were recorded with a different set of channels.
 
 The layouts are listed in `ml/layouts.py`.
